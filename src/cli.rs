@@ -56,8 +56,12 @@ const PREVIEW_LINES: usize = 20;
 const PREVIEW_MAX_CHARS: usize = 2000;
 /// How much of the message the send log keeps.
 const SUMMARY_CHARS: usize = 60;
-/// How much of the message a dry run prints before saying how many lines remain.
-const DRY_RUN_LINES: usize = 10;
+/// A dry run prints the message whole up to this many lines: the confirmation code
+/// approves all of it, so whoever approves must have seen all of it. Only piped
+/// command output gets longer; past this, both ends are shown, since the conclusion
+/// is usually at the end.
+const DRY_RUN_MAX_LINES: usize = 200;
+const DRY_RUN_EDGE_LINES: usize = DRY_RUN_MAX_LINES / 2;
 
 /// What --confirm compares, in the order the confirmation code lists them.
 const CONFIRM_PARTS: [&str; 3] = ["收件對象", "訊息內容", "附件"];
@@ -412,13 +416,17 @@ fn check_confirmation(expected: &str, actual: &str) -> Result<(), Failure> {
 }
 
 /// The post as it will go out, so whoever confirms reads the text itself rather than
-/// someone's account of it; past DRY_RUN_LINES, how many more lines there are.
+/// someone's account of it; past DRY_RUN_MAX_LINES, its head and tail.
 fn preview_lines(message: &str) -> Vec<String> {
     let all: Vec<&str> = message.lines().collect();
-    let mut shown: Vec<String> = all.iter().take(DRY_RUN_LINES).map(|line| format!("  {line}")).collect();
-    if all.len() > DRY_RUN_LINES {
-        shown.push(format!("  …還有 {} 行", all.len() - DRY_RUN_LINES));
+    let indent = |lines: &[&str]| lines.iter().map(|line| format!("  {line}")).collect::<Vec<_>>();
+    if all.len() <= DRY_RUN_MAX_LINES {
+        return indent(&all);
     }
+    let tail_start = all.len() - DRY_RUN_EDGE_LINES;
+    let mut shown = indent(&all[..DRY_RUN_EDGE_LINES]);
+    shown.push(format!("  （中間省略 {} 行）", tail_start - DRY_RUN_EDGE_LINES));
+    shown.extend(indent(&all[tail_start..]));
     shown
 }
 
@@ -753,14 +761,18 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_shows_the_text_itself_up_to_a_limit() {
-        let short = "第一行\n第二行\n第三行";
-        assert_eq!(preview_lines(short), vec!["  第一行", "  第二行", "  第三行"]);
-        let long: String = (1..=13).map(|n| format!("第 {n} 行\n")).collect();
-        let shown = preview_lines(&long);
-        assert_eq!(shown.len(), DRY_RUN_LINES + 1);
-        assert_eq!(shown[DRY_RUN_LINES - 1], "  第 10 行");
-        assert_eq!(shown[DRY_RUN_LINES], "  …還有 3 行");
+    fn dry_run_shows_the_whole_text_and_only_cuts_the_middle_of_a_very_long_one() {
+        let numbered = |count: usize| (1..=count).map(|n| format!("第 {n} 行\n")).collect::<String>();
+        let whole = preview_lines(&numbered(DRY_RUN_MAX_LINES));
+        assert_eq!(whole.len(), DRY_RUN_MAX_LINES);
+        assert_eq!(whole.last().map(String::as_str), Some(format!("  第 {DRY_RUN_MAX_LINES} 行").as_str()));
+
+        let total = DRY_RUN_MAX_LINES + 50;
+        let cut = preview_lines(&numbered(total));
+        assert_eq!(cut.len(), DRY_RUN_MAX_LINES + 1);
+        assert_eq!(cut[0], "  第 1 行");
+        assert_eq!(cut[DRY_RUN_EDGE_LINES], "  （中間省略 50 行）");
+        assert_eq!(cut.last().map(String::as_str), Some(format!("  第 {total} 行").as_str()));
     }
 
     #[test]
