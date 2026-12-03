@@ -348,10 +348,7 @@ fn dry_run(args: &Args) -> Result<String, Failure> {
         let post = post_in_conversation(&mut session, reply, &channel_id, &recipient.label)?;
         lines.push(format!("回覆：{}", describe_post(&mut session, &post)));
     }
-    if !outgoing.message.is_empty() {
-        lines.push("內容：".to_owned());
-        lines.extend(preview_lines(&outgoing.message));
-    }
+    lines.extend(content_lines(&outgoing));
     if !outgoing.files.is_empty() {
         let names: Vec<&str> = outgoing.files.iter().map(|file| file.name.as_str()).collect();
         lines.push(format!("附件：{}", names.join("、")));
@@ -413,6 +410,24 @@ fn check_confirmation(expected: &str, actual: &str) -> Result<(), Failure> {
         EXIT_USAGE,
         format!("{}和試跑時不同，未傳送：請重新試跑，確認內容後再傳送", changed.join("、")),
     ))
+}
+
+/// The text a dry run shows: the post, or for a text too long for one, the whole text
+/// as attached, since the code approves the attachment too.
+fn content_lines(outgoing: &Outgoing) -> Vec<String> {
+    match &outgoing.full_text {
+        Some(text) => {
+            let mut lines = vec![format!("內容（過長：訊息只放前 {PREVIEW_LINES} 行，全文以附件「{FULL_TEXT_FILE_NAME}」傳送）：")];
+            lines.extend(preview_lines(text));
+            lines
+        }
+        None if outgoing.message.is_empty() => Vec::new(),
+        None => {
+            let mut lines = vec!["內容：".to_owned()];
+            lines.extend(preview_lines(&outgoing.message));
+            lines
+        }
+    }
 }
 
 /// The post as it will go out, so whoever confirms reads the text itself rather than
@@ -542,6 +557,9 @@ struct Attachment {
 struct Outgoing {
     message: String,
     files: Vec<Attachment>,
+    /// The text, when too long for the post and attached whole as FULL_TEXT_FILE_NAME:
+    /// a dry run shows this, since the post itself holds only its first lines.
+    full_text: Option<String>,
 }
 
 fn read_attachments(paths: &[PathBuf]) -> Result<Vec<Attachment>, Failure> {
@@ -562,6 +580,7 @@ fn read_attachments(paths: &[PathBuf]) -> Result<Vec<Attachment>, Failure> {
 fn compose(text: Option<String>, code: bool, mut files: Vec<Attachment>) -> Result<Outgoing, Failure> {
     // `echo hi | mmsend` delivers "hi \r\n"; Mattermost rejects blank posts.
     let text = text.map(|text| text.trim_end().to_owned()).filter(|text| !text.is_empty());
+    let mut full_text = None;
     let message = match text {
         None if files.is_empty() => return Err(Failure::new(EXIT_USAGE, "訊息內容為空")),
         None => String::new(),
@@ -574,8 +593,9 @@ fn compose(text: Option<String>, code: bool, mut files: Vec<Attachment>) -> Resu
                 let head = if code { code_block(&head) } else { head };
                 files.push(Attachment {
                     name: FULL_TEXT_FILE_NAME.to_owned(),
-                    bytes: text.into_bytes(),
+                    bytes: text.clone().into_bytes(),
                 });
+                full_text = Some(text);
                 format!("{head}\n（內容過長，完整內容請見附件「{FULL_TEXT_FILE_NAME}」）")
             }
         }
@@ -586,7 +606,7 @@ fn compose(text: Option<String>, code: bool, mut files: Vec<Attachment>) -> Resu
             format!("附加檔案最多 {MAX_FILES_PER_POST} 個（訊息過長時，完整內容也會占用一個）"),
         ));
     }
-    Ok(Outgoing { message, files })
+    Ok(Outgoing { message, files, full_text })
 }
 
 /// A Markdown code block, so command output keeps its columns. The fence is
@@ -801,6 +821,7 @@ mod tests {
         let attached = Outgoing {
             message: "報表跑完了".into(),
             files: vec![Attachment { name: "日報.xlsx".into(), bytes: b"1".to_vec() }],
+            full_text: None,
         };
         assert!(refusal(confirmation_code(&alice, None, &attached)).starts_with("附件和"));
         let malformed = check_confirmation("3f9a", &approved).err().map(|f| f.message).unwrap_or_default();
@@ -821,5 +842,15 @@ mod tests {
         assert_eq!(outgoing.files[0].bytes, text.trim_end().as_bytes());
         assert!(outgoing.message.starts_with("```\n第一行\n"));
         assert!(outgoing.message.chars().count() < MAX_POST_CHARS);
+    }
+
+    #[test]
+    fn dry_run_of_a_too_long_message_shows_the_attached_text_through_its_end() {
+        let text: String = (1..=MAX_POST_CHARS / 4).map(|n| format!("第 {n} 行\n")).collect();
+        let last = format!("  第 {} 行", MAX_POST_CHARS / 4);
+        let outgoing = compose(Some(text), false, Vec::new()).unwrap_or_else(|f| panic!("{}", f.message));
+        let shown = content_lines(&outgoing);
+        assert!(shown[0].contains(FULL_TEXT_FILE_NAME));
+        assert_eq!(shown.last(), Some(&last));
     }
 }
