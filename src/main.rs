@@ -23,6 +23,7 @@ use std::process::ExitCode;
 pub const APP_NAME: &str = if cfg!(debug_assertions) { "Mattermost 指令傳訊（開發版）" } else { "Mattermost 指令傳訊" };
 
 fn main() -> ExitCode {
+    install::keep_skill_current();
     if std::env::args_os().len() > 1 {
         cli::run()
     } else {

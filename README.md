@@ -57,7 +57,7 @@ AI  ▸ mmsend --user alice --confirm 5a1f-c8d6-e3b0 "報表跑完了"
 1. 把 [`skills/mmsend`](skills/mmsend) 資料夾複製到 `%USERPROFILE%\.claude\skills\`。
 2. 跟它說「傳 Mattermost 跟王小明說報表好了」。
 
-第一次它會自己安裝 mmsend，並請你在跳出的視窗登入。其他 AI 工具把 [`SKILL.md`](skills/mmsend/SKILL.md) 的內容當成說明給它即可。
+第一次它會自己安裝 mmsend，並請你在跳出的視窗登入。之後 mmsend 更新時，會把這份 skill 一起換成同一版。其他 AI 工具把 [`SKILL.md`](skills/mmsend/SKILL.md) 的內容當成說明給它即可。
 
 ### 自己用
 

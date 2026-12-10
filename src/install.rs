@@ -198,7 +198,60 @@ fn same_file_contents(a: &Path, b: &Path) -> bool {
 }
 
 pub fn install() -> Result<(), String> {
-    install_from(&std::env::current_exe().map_err(|e| e.to_string())?)
+    install_from(&std::env::current_exe().map_err(|e| e.to_string())?)?;
+    // This exe is now the installed copy, so its skill is the one that belongs there.
+    refresh_skill();
+    Ok(())
+}
+
+/// The Claude Code skill this exe was built with. A copy put in the skills folder
+/// (README) would otherwise stay at the version first copied while `update` moves
+/// the exe on, its instructions drifting from the commands.
+const SKILL: &str = include_str!("../skills/mmsend/SKILL.md");
+
+fn skill_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(r".claude\skills\mmsend"))
+}
+
+/// Run at every start. Only the installed copy writes: an old download opened later,
+/// or the copy `update` moves aside while it runs, would put an older skill back. So
+/// after an update the new exe brings its skill on its first run. Compared as
+/// canonical paths: started from Git Bash, the exe's own path comes with `/`.
+pub fn keep_skill_current() {
+    let canonical = |path: std::io::Result<PathBuf>| path.and_then(std::fs::canonicalize).ok();
+    let current = canonical(std::env::current_exe());
+    let installed = canonical(installed_exe().ok_or(std::io::ErrorKind::NotFound.into()));
+    if current.is_some() && current == installed {
+        refresh_skill();
+    }
+}
+
+/// A debug build never writes: the skill belongs to the released `mmsend` command.
+/// Best effort: a skill that cannot be written must not stop a send.
+fn refresh_skill() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    if let Some(dir) = skill_dir() {
+        let _ = write_skill(&dir, SKILL);
+    }
+}
+
+/// Only into a skill folder that is already there, so no one gets a skill they never
+/// added; edits made to that copy are replaced. Line endings are not a difference:
+/// the release is built from a Windows checkout (CRLF), the repository holds LF.
+fn write_skill(dir: &Path, skill: &str) -> std::io::Result<bool> {
+    if !dir.is_dir() {
+        return Ok(false);
+    }
+    let wanted = skill.replace('\r', "");
+    let file = dir.join("SKILL.md");
+    let existing = std::fs::read(&file).unwrap_or_default();
+    if existing.iter().copied().filter(|&byte| byte != b'\r').eq(wanted.bytes()) {
+        return Ok(false);
+    }
+    std::fs::write(&file, wanted)?;
+    Ok(true)
 }
 
 /// Puts `exe` in place as the installed copy, then makes sure of PATH and the shortcut.
@@ -492,5 +545,29 @@ mod tests {
         let dir = Path::new(r"C:\Users\me\AppData\Local\Programs\mmsend");
         let path = r"%USERPROFILE%\bin;c:\users\me\appdata\local\programs\MMSEND\;C:\tools";
         assert_eq!(path_without(path, dir), r"%USERPROFILE%\bin;C:\tools");
+    }
+
+    #[test]
+    fn the_skill_is_brought_up_to_date_only_where_it_was_added() {
+        let root = std::env::temp_dir().join(format!("mmsend-skill-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = root.join("SKILL.md");
+
+        assert!(!write_skill(&root, "new\r\n").unwrap(), "no skill folder: nothing written");
+        assert!(!root.exists());
+
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(write_skill(&root, "new\r\n").unwrap(), "folder without SKILL.md gets one");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
+
+        std::fs::write(&file, "old\n").unwrap();
+        assert!(write_skill(&root, "new\n").unwrap(), "an older skill is replaced");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
+
+        std::fs::write(&file, "new\r\n").unwrap();
+        assert!(!write_skill(&root, "new\n").unwrap(), "only line endings differ: left alone");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\r\n");
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
