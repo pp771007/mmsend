@@ -557,6 +557,8 @@ mod tests {
         assert!(!root.exists());
 
         std::fs::create_dir_all(&root).unwrap();
+        let local = root.join("LOCAL.md");
+        std::fs::write(&local, "mine\n").unwrap();
         assert!(write_skill(&root, "new\r\n").unwrap(), "folder without SKILL.md gets one");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
 
@@ -568,6 +570,7 @@ mod tests {
         assert!(!write_skill(&root, "new\n").unwrap(), "only line endings differ: left alone");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\r\n");
 
+        assert_eq!(std::fs::read_to_string(&local).unwrap(), "mine\n", "the user's LOCAL.md is never touched");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

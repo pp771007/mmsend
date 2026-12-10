@@ -5,7 +5,8 @@ description: 用使用者的 Mattermost 帳號傳訊息給人員、頻道或群�
 
 # 用 mmsend 傳 Mattermost 訊息
 
-> 這份檔由已安裝的 mmsend 換成同版本的內容，在這裡改會被蓋掉；要改請改 https://github.com/pp771007/mmsend 的 `skills/mmsend/SKILL.md`。
+同一個資料夾有 `LOCAL.md` 就先讀它，跟這份衝突時以 `LOCAL.md` 為準。
+這份會被已安裝的 mmsend 換成同版本的內容，要客製就寫在 `LOCAL.md`（mmsend 不會建立、修改或刪除它）。
 
 各參數與結束代碼以 `mmsend -h`、`mmsend <指令> -h` 為準；這份只寫流程與規矩。
 所有指令的結果：成功印在 stdout、結束代碼 0；失敗印在 stderr，訊息會說下一步該做什麼。
