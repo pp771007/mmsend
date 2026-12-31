@@ -12,7 +12,7 @@ use clap::error::ErrorKind;
 use clap::{ArgAction, ArgGroup, Parser};
 use serde::{Deserialize, Serialize};
 
-use crate::api::{self, ApiError, Channel, FileInfo, POSTS_PER_PAGE, Post, PostList, Reaction};
+use crate::api::{self, ApiError, Channel, FileInfo, POSTS_PER_PAGE, Post, PostList, PostsFrom, Reaction};
 use crate::cli::{
     EXIT_NO_REPLIES, EXIT_TARGET_NOT_FOUND, EXIT_USAGE, Failure, TargetArgs, login_failure, parse_target,
     session_failure, summarize_text, usage_failure, with_retries,
@@ -275,6 +275,9 @@ pub(crate) fn fetch_post(session: &mut Session, post_id: &str) -> Result<Post, F
         Error::Api(ApiError::NotFound) => {
             Failure::new(EXIT_TARGET_NOT_FOUND, format!("找不到訊息 {post_id}：可能已經刪除"))
         }
+        Error::Api(ApiError::Forbidden) => {
+            Failure::new(EXIT_TARGET_NOT_FOUND, format!("無權限查看訊息 {post_id}：您不在它所在的對話裡"))
+        }
         e => login_failure(e),
     })
 }
@@ -282,7 +285,7 @@ pub(crate) fn fetch_post(session: &mut Session, post_id: &str) -> Result<Post, F
 /// The user's newest post in the channel, looking back MAX_SCANNED_POSTS at most.
 fn last_own_post(session: &mut Session, channel_id: &str, me: &str) -> Result<Option<Post>, Error> {
     for page in 0..(MAX_SCANNED_POSTS / POSTS_PER_PAGE) as u32 {
-        let list = with_retries(|| session.call(|c| c.channel_posts(channel_id, None, page)))?;
+        let list = with_retries(|| session.call(|c| c.channel_posts(channel_id, PostsFrom::Newest, page)))?;
         let full = list.order.len() >= POSTS_PER_PAGE;
         // Pages run newest to oldest, so the first page with one of the user's posts has the newest.
         let newest = in_order(list)
@@ -338,7 +341,8 @@ fn gather(session: &mut Session, mine_id: &str, channel: &Channel, me: &str) -> 
 fn posts_after(session: &mut Session, mine: &Post) -> Result<(Vec<PostList>, bool), Failure> {
     let mut lists = Vec::new();
     for page in 0..(MAX_SCANNED_POSTS / POSTS_PER_PAGE) as u32 {
-        let list = with_retries(|| session.call(|c| c.channel_posts(&mine.channel_id, Some(&mine.id), page)))
+        let after = PostsFrom::After(&mine.id);
+        let list = with_retries(|| session.call(|c| c.channel_posts(&mine.channel_id, after, page)))
             .map_err(login_failure)?;
         let full = list.order.len() >= POSTS_PER_PAGE;
         lists.push(list);
@@ -369,9 +373,7 @@ fn replies_in(lists: Vec<PostList>, me: &str, since: i64) -> Vec<Post> {
 
 /// `seen`: what was shown before, so the replies that came since stand out.
 fn render(session: &mut Session, answers: &Answers, channel: &Channel, me: &str, seen: &HashSet<String>) -> String {
-    // A direct channel is named `<user id>__<user id>`.
-    let other = (channel.kind == api::CHANNEL_DIRECT)
-        .then(|| channel.name.split("__").find(|id| *id != me).unwrap_or(me).to_owned());
+    let other = channel.direct_partner(me).map(str::to_owned);
     let ids: Vec<String> = answers
         .replies
         .iter()

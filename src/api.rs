@@ -167,11 +167,33 @@ pub struct Channel {
     pub display_name: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// Empty for direct and group messages, which belong to no team.
+    #[serde(default)]
+    pub team_id: String,
     #[serde(default)]
     pub delete_at: i64,
     /// Milliseconds since epoch; used to list recent conversations first.
     #[serde(default)]
     pub last_post_at: i64,
+}
+
+impl Channel {
+    /// The other person's user id in a direct message with `me`, which may be `me`:
+    /// a direct channel is named `<user id>__<user id>`.
+    pub fn direct_partner(&self, me: &str) -> Option<&str> {
+        let (a, b) = self.name.split_once("__").filter(|_| self.kind == CHANNEL_DIRECT)?;
+        Some(if a == me { b } else { a })
+    }
+}
+
+/// Which posts of a channel to list.
+#[derive(Clone, Copy)]
+pub enum PostsFrom<'a> {
+    Newest,
+    /// The ones written before this post, the closest first.
+    Before(&'a str),
+    /// The ones written after this post, the closest on the first page.
+    After(&'a str),
 }
 
 #[derive(Serialize)]
@@ -348,6 +370,10 @@ impl Client {
         send_json(self.request(Method::GET, &["users", "me", "teams"]))
     }
 
+    pub fn team(&self, team_id: &str) -> Result<Team, ApiError> {
+        send_json(self.request(Method::GET, &["teams", team_id]))
+    }
+
     /// Channels the user belongs to in a team, including direct and group messages.
     pub fn my_channels(&self, team_id: &str) -> Result<Vec<Channel>, ApiError> {
         send_json(self.request(Method::GET, &["users", "me", "teams", team_id, "channels"]))
@@ -459,14 +485,15 @@ impl Client {
         send_json(self.request(Method::GET, &["channels", channel_id]))
     }
 
-    /// One page of a channel's posts, thread replies included: the newest, or with
-    /// `after`, the ones written after that post.
-    pub fn channel_posts(&self, channel_id: &str, after: Option<&str>, page: u32) -> Result<PostList, ApiError> {
+    /// One page of a channel's posts, thread replies included.
+    pub fn channel_posts(&self, channel_id: &str, from: PostsFrom, page: u32) -> Result<PostList, ApiError> {
         let page = page.to_string();
         let per_page = POSTS_PER_PAGE.to_string();
         let mut query = vec![("page", page.as_str()), ("per_page", per_page.as_str())];
-        if let Some(post_id) = after {
-            query.push(("after", post_id));
+        match from {
+            PostsFrom::Newest => {}
+            PostsFrom::Before(post_id) => query.push(("before", post_id)),
+            PostsFrom::After(post_id) => query.push(("after", post_id)),
         }
         send_json(self.request_with_query(Method::GET, &["channels", channel_id, "posts"], &query))
     }

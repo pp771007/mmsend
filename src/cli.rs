@@ -94,6 +94,7 @@ const HELP_TEMPLATE: &str = "\
   mmsend delete <訊息ID>                刪除自己傳的訊息；--last 刪除最近一則
   mmsend replies <訊息ID>               列出對方的回覆與表情回應（mmsend replies -h）
   mmsend read --user <帳號>             列出與對方最近的訊息，雙方的都列（mmsend read -h）
+  mmsend read <訊息連結>                列出連結指的那則與前後的訊息
   mmsend react --user <帳號> +1         對對方最後一則按表情（mmsend react -h）
   mmsend                                開啟設定視窗
 

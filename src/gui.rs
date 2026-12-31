@@ -398,10 +398,10 @@ fn load_directory(session: &mut Session) -> Result<Directory, Error> {
                     });
                 }
                 api::CHANNEL_DIRECT => {
-                    if let Some(partner) = direct_partner(&channel.name, &me.id)
+                    if let Some(partner) = channel.direct_partner(&me.id)
                         && partner != me.id
                     {
-                        partners.insert(partner, channel.last_post_at);
+                        partners.insert(partner.to_owned(), channel.last_post_at);
                     }
                 }
                 api::CHANNEL_GROUP => group_channels.push(channel),
@@ -452,11 +452,6 @@ fn load_directory(session: &mut Session) -> Result<Directory, Error> {
 }
 
 /// Direct channels are named `<user id>__<user id>`; a self-DM repeats your own id.
-fn direct_partner(channel_name: &str, me: &str) -> Option<String> {
-    let (a, b) = channel_name.split_once("__")?;
-    Some(if a == me { b } else { a }.to_owned())
-}
-
 /// Profile pictures, fetched lazily the first time a row asks for one.
 #[derive(Default)]
 struct Avatars {

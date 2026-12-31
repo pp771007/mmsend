@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::{self, ApiError};
+use crate::api::{self, ApiError, Channel};
 use crate::session::{Error, Session};
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -69,6 +69,25 @@ impl Target {
         members.sort();
         members.dedup();
         (!members.is_empty()).then_some(Target::Group(members))
+    }
+
+    /// The other way round: the target whose messages are in this channel.
+    pub fn of_channel(session: &mut Session, channel: &Channel) -> Result<Target, Error> {
+        let me = session.config.user_id.clone();
+        if let Some(partner) = channel.direct_partner(&me) {
+            let users = session.call(|c| c.users_by_ids(&[partner.to_owned()]))?;
+            let partner = users.into_iter().next().ok_or(Error::Api(ApiError::NotFound))?;
+            return Ok(Target::User(partner.username));
+        }
+        if channel.kind == api::CHANNEL_GROUP {
+            let members = session.call(|c| c.users_in_channel(&channel.id))?;
+            let mut others: Vec<String> =
+                members.into_iter().filter(|user| user.id != me).map(|user| user.username).collect();
+            others.sort();
+            return Ok(Target::Group(others));
+        }
+        let team = session.call(|c| c.team(&channel.team_id))?;
+        Ok(Target::Channel { team: team.name, channel: channel.name.clone() })
     }
 
     /// Mattermost usernames and URL names cannot contain spaces or shell

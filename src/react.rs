@@ -7,7 +7,7 @@
 use clap::error::{ContextKind, ErrorKind};
 use clap::{ArgAction, ArgGroup, Parser};
 
-use crate::api::{ApiError, Post};
+use crate::api::{ApiError, Post, PostsFrom};
 use crate::cli::{
     EXIT_TARGET_NOT_FOUND, EXIT_USAGE, Failure, TargetArgs, describe_post, login_failure, parse_target,
     post_in_conversation, session_failure, usage_failure, with_retries,
@@ -145,7 +145,7 @@ fn emoji_name(text: &str) -> Result<String, Failure> {
 
 /// The newest message someone else wrote, from the latest page.
 fn their_last_post(session: &mut Session, channel_id: &str, me: &str) -> Result<Option<Post>, Error> {
-    let list = with_retries(|| session.call(|c| c.channel_posts(channel_id, None, 0)))?;
+    let list = with_retries(|| session.call(|c| c.channel_posts(channel_id, PostsFrom::Newest, 0)))?;
     Ok(in_order(list)
         .filter(|post| post.user_id != me && !post.kind.starts_with(SYSTEM_POST_PREFIX))
         .max_by_key(|post| post.create_at))
